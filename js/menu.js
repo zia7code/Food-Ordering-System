@@ -55,12 +55,75 @@ function updateMenuResults(menuItems) {
 		button.textContent = "Added";
 		button.classList.add("button--secondary");
 	}));
-	resultsMount.querySelectorAll("[data-wishlist-toggle]").forEach((button) => button.addEventListener("click", () => {
-		const saved = toggleWishlistItem(button.dataset.wishlistToggle);
-		button.textContent = saved ? "♥ Saved" : "♡ Save";
-		button.setAttribute("aria-pressed", String(saved));
-	}));
-}
+	resultsMount.querySelectorAll("[data-wishlist-toggle]").forEach((button) =>
+    button.addEventListener("click", async () => {
+        try {
+            const { data: userData, error: userError } =
+                await supabaseClient.auth.getUser();
+
+            if (userError || !userData.user) {
+                alert("Please login to use your wishlist.");
+                return;
+            }
+
+            const userId = userData.user.id;
+            const foodItemId = button.dataset.wishlistToggle;
+
+            const { data: product, error: productError } = await supabaseClient
+                .from("products")
+                .select("id")
+                .eq("source_id", foodItemId)
+                .single();
+
+            if (productError) throw productError;
+
+            const { data: existing, error: checkError } = await supabaseClient
+                .from("wishlist")
+                .select("id")
+                .eq("user_id", userId)
+                .eq("product_id", product.id)
+                .maybeSingle();
+
+            if (checkError) throw checkError;
+
+            const saved = !existing;
+
+            if (saved) {
+                const { error } = await supabaseClient
+                    .from("wishlist")
+                    .insert({
+                        user_id: userId,
+                        product_id: product.id
+                    });
+
+                if (error) throw error;
+            } else {
+                const { error } = await supabaseClient
+                    .from("wishlist")
+                    .delete()
+                    .eq("user_id", userId)
+                    .eq("product_id", product.id);
+
+                if (error) throw error;
+            }
+
+            const wishlist = getWishlistItems();
+            const index = wishlist.indexOf(foodItemId);
+
+            if (saved && index === -1) wishlist.push(foodItemId);
+            if (!saved && index !== -1) wishlist.splice(index, 1);
+
+            localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlist));
+
+            button.textContent = saved ? "♥ Saved" : "♡ Save";
+            button.setAttribute("aria-pressed", String(saved));
+
+        } catch (error) {
+            console.error("Wishlist error:", error);
+            alert("Wishlist update failed: " + error.message);
+        }
+    })
+);
 
 function renderInvalidMenu(pageMount) {
 	pageMount.innerHTML = `
